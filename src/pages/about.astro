@@ -5,36 +5,36 @@ import profile from '../data/profile.json';
 <Layout title="Suyog KC — AI-first Team Lead & Tech Lead" description={profile.summary} image="/images/suyog-mountains.webp">
   <section class="about-page wrap">
     <div>
-      <p class="eyebrow">Developer. Technical lead. Curious human.</p>
-      <h1>Hi, I’m Suyog.<br />I build, and help<br />others build.</h1>
-      <p class="lead">Thoughtful software starts with understanding the problem.</p>
-      <div class="prose"><p>{profile.summary}</p><p>Outside work, I make room for books, getting outside, and a change of perspective. This journal holds a little of both worlds.</p></div>
-      <div class="profile-actions"><a class="pill-link" href="/resume/">View résumé <span aria-hidden="true">↗</span></a><a class="text-link" href="/suyog-kc-resume.pdf" download>Download PDF</a></div>
+      <p class="eyebrow" data-agent-build="type">Developer. Technical lead. Curious human.</p>
+      <h1 data-agent-build="type">Hi, I’m Suyog.<br />I build, and help<br />others build.</h1>
+      <p class="lead" data-agent-build="type">Thoughtful software starts with understanding the problem.</p>
+      <div class="prose" data-agent-build="type"><p>{profile.summary}</p><p>Outside work, I make room for books, getting outside, and a change of perspective. This journal holds a little of both worlds.</p></div>
+      <div class="profile-actions" data-agent-build="layout"><a class="pill-link" href="/resume/">View résumé <span aria-hidden="true">↗</span></a><a class="text-link" href="/suyog-kc-resume.pdf" download>Download PDF</a></div>
     </div>
-    <figure><img src="/images/suyog-mountains.webp" alt="Suyog in a green jacket with mountains in the background" width="1020" height="1330" /><figcaption>A change of perspective in the mountains.</figcaption></figure>
+    <figure data-agent-build="image"><img src="/images/suyog-mountains.webp" alt="Suyog in a green jacket with mountains in the background" width="1020" height="1330" /><figcaption>A change of perspective in the mountains.</figcaption></figure>
   </section>
   <section class="profile-section wrap" aria-labelledby="photos-title">
-    <div class="section-heading"><div><p class="eyebrow">Outside the everyday</p><h2 id="photos-title">A few moments along the way.</h2></div></div>
+    <div class="section-heading" data-agent-build="type"><div><p class="eyebrow">Outside the everyday</p><h2 id="photos-title">A few moments along the way.</h2></div></div>
     <div class="profile-photos">
-      <figure><img src="/images/suyog-autumn.webp" alt="Suyog and a companion beneath colourful autumn leaves" width="1112" height="1368" loading="lazy" /><figcaption>A little colour along the way.</figcaption></figure>
-      <figure><img src="/images/suyog-mountain-light.webp" alt="Suyog sitting on rocks overlooking mountains beneath a pink sky" width="980" height="1408" loading="lazy" /><figcaption>A quiet moment above the everyday.</figcaption></figure>
+      <figure data-agent-build="image"><img src="/images/suyog-autumn.webp" alt="Suyog and a companion beneath colourful autumn leaves" width="1112" height="1368" loading="lazy" /><figcaption>A little colour along the way.</figcaption></figure>
+      <figure data-agent-build="image"><img src="/images/suyog-mountain-light.webp" alt="Suyog sitting on rocks overlooking mountains beneath a pink sky" width="980" height="1408" loading="lazy" /><figcaption>A quiet moment above the everyday.</figcaption></figure>
     </div>
   </section>
   <section class="profile-section wrap" aria-labelledby="approach-title">
-    <div class="section-heading"><div><p class="eyebrow">How I work</p><h2 id="approach-title">Clear intent. Careful execution.</h2></div></div>
+    <div class="section-heading" data-agent-build="type"><div><p class="eyebrow">How I work</p><h2 id="approach-title">Clear intent. Careful execution.</h2></div></div>
     <div class="profile-grid">
-      <article><span aria-hidden="true">⌘</span><h3>Understand the system</h3><p>Trace the actual behaviour and its callers before choosing a solution. Reuse what already works.</p></article>
-      <article><span aria-hidden="true">↗</span><h3>Make progress reviewable</h3><p>Keep scope clear, split work at useful boundaries, and give the next person enough context to decide.</p></article>
-      <article><span aria-hidden="true">✳</span><h3>Verify the result</h3><p>Use agents with explicit ownership and checks. Distinguish what was tested from what remains uncertain.</p></article>
+      <article data-agent-build="layout"><span aria-hidden="true">⌘</span><h3>Understand the system</h3><p>Trace the actual behaviour and its callers before choosing a solution. Reuse what already works.</p></article>
+      <article data-agent-build="layout"><span aria-hidden="true">↗</span><h3>Make progress reviewable</h3><p>Keep scope clear, split work at useful boundaries, and give the next person enough context to decide.</p></article>
+      <article data-agent-build="layout"><span aria-hidden="true">✳</span><h3>Verify the result</h3><p>Use agents with explicit ownership and checks. Distinguish what was tested from what remains uncertain.</p></article>
     </div>
   </section>
   <section class="profile-section wrap" aria-labelledby="experience-title">
-    <div class="section-heading"><div><p class="eyebrow">Experience</p><h2 id="experience-title">Building products and teams.</h2></div></div>
-    <div class="experience-list">{profile.experience.map(item => <article><div><p class="eyebrow">{item.period}</p><h3>{item.company}</h3><p>{item.role}</p>{item.location && <p>{item.location}</p>}</div><ul>{item.points.map(point => <li>{point}</li>)}</ul></article>)}</div>
+    <div class="section-heading" data-agent-build="type"><div><p class="eyebrow">Experience</p><h2 id="experience-title">Building products and teams.</h2></div></div>
+    <div class="experience-list">{profile.experience.map(item => <article data-agent-build="layout"><div><p class="eyebrow">{item.period}</p><h3>{item.company}</h3><p>{item.role}</p>{item.location && <p>{item.location}</p>}</div><ul>{item.points.map(point => <li>{point}</li>)}</ul></article>)}</div>
   </section>
   <section class="profile-section wrap" aria-labelledby="work-title">
-    <div class="section-heading"><div><p class="eyebrow">Selected public work</p><h2 id="work-title">Things you can explore.</h2></div></div>
-    <div class="profile-grid project-grid">{profile.projects.map(project => <article><h3><a href={project.url}>{project.name} <span aria-hidden="true">↗</span></a></h3><p>{project.description}</p></article>)}</div>
-    <div class="profile-actions"><a class="pill-link" href={`mailto:${profile.email}`}>Let’s talk <span aria-hidden="true">↗</span></a><a class="text-link" href={profile.github}>GitHub</a><a class="text-link" href={profile.linkedin}>LinkedIn</a></div>
+    <div class="section-heading" data-agent-build="type"><div><p class="eyebrow">Selected public work</p><h2 id="work-title">Things you can explore.</h2></div></div>
+    <div class="profile-grid project-grid">{profile.projects.map(project => <article data-agent-build="layout"><h3><a href={project.url}>{project.name} <span aria-hidden="true">↗</span></a></h3><p>{project.description}</p></article>)}</div>
+    <div class="profile-actions" data-agent-build="layout"><a class="pill-link" href={`mailto:${profile.email}`}>Let’s talk <span aria-hidden="true">↗</span></a><a class="text-link" href={profile.github}>GitHub</a><a class="text-link" href={profile.linkedin}>LinkedIn</a></div>
   </section>
 </Layout>

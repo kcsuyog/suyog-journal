@@ -2,6 +2,7 @@
 import '@fontsource-variable/manrope';
 import '@fontsource-variable/fraunces';
 import '../styles/global.css';
+import AgentSwarm from '../components/AgentSwarm.astro';
 interface Props { title?: string; description?: string; image?: string; article?: boolean; }
 const { title = 'Suyog K.C. — A curious little corner of the internet', description = 'Notes on books, life, and the things in between. A personal journal by Suyog K.C.', image = '/images/tatos.jpg', article = false } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
@@ -21,19 +22,20 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       try { if (localStorage.getItem('motion') === 'off') document.documentElement.dataset.motion = 'off'; } catch {}
     </script>
   </head>
-  <body>
+  <body data-agent-page>
+    <AgentSwarm />
     <a class="skip" href="#main">Skip to content</a>
     <header class="site-header wrap">
-      <a class="wordmark" href="/" aria-label="Suyog K.C. home">suyog<span class="brand-dot">✳</span></a>
+      <a class="wordmark" data-agent-build="type" href="/" aria-label="Suyog K.C. home">suyog<span class="brand-dot">✳</span></a>
       <nav aria-label="Main navigation">
-        <a href="/#journal">Journal</a><a href="/about/" aria-current={Astro.url.pathname === '/about/' ? 'page' : undefined}>Profile</a>
-        <a class="contact-link" href="/contact/">Say hello <span aria-hidden="true">↗</span></a>
+        <a data-agent-build="type" href="/#journal">Journal</a><a data-agent-build="type" href="/about/" aria-current={Astro.url.pathname === '/about/' ? 'page' : undefined}>Profile</a>
+        <a class="contact-link" data-agent-build="layout" href="/contact/">Say hello <span aria-hidden="true">↗</span></a>
       </nav>
     </header>
     <main id="main"><slot /></main>
     <footer class="site-footer wrap">
-      <div><a class="wordmark" href="/">suyog<span>✳</span></a><p>A little space for a curious mind.</p></div>
-      <div class="footer-links"><a href="https://github.com/kcsuyog">GitHub ↗</a><a href="/resume/">Résumé</a><a href="/rss.xml">RSS</a><button id="motion-toggle" type="button" aria-pressed="false">Pause motion</button><span>© {new Date().getFullYear()} Suyog K.C.</span></div>
+      <div data-agent-build="layout"><a class="wordmark" href="/">suyog<span>✳</span></a><p>A little space for a curious mind.</p></div>
+      <div class="footer-links"><a data-agent-build="type" href="https://github.com/kcsuyog">GitHub ↗</a><a data-agent-build="type" href="/resume/">Résumé</a><a data-agent-build="type" href="/rss.xml">RSS</a><button data-agent-build="layout" id="motion-toggle" type="button" aria-pressed="false">Pause motion</button><span data-agent-build="type">© {new Date().getFullYear()} Suyog K.C.</span></div>
     </footer>
     <script>
       const button = document.querySelector<HTMLButtonElement>('#motion-toggle')!;
@@ -53,24 +55,6 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       preference.addEventListener('change', sync);
       sync();
 
-      // Cursor sparkle trail; skipped whenever motion is paused or reduced.
-      const colors = ['#8674b9', '#e7f075', '#f28fad', '#6fc3b2'];
-      const still = () => document.documentElement.dataset.motion === 'off' || preference.matches;
-      const sparkle = (x: number, y: number, dx: number, dy: number, size: number) => {
-        const el = document.createElement('span');
-        el.className = 'sparkle';
-        el.textContent = '✳';
-        el.setAttribute('aria-hidden', 'true');
-        el.style.cssText = `left:${x}px;top:${y}px;--dx:${dx}px;--dy:${dy}px;--s:${size}px;--c:${colors[Math.floor(Math.random() * colors.length)]}`;
-        el.addEventListener('animationend', () => el.remove());
-        document.body.append(el);
-      };
-      let last = 0;
-      addEventListener('pointermove', (event) => {
-        if (event.pointerType !== 'mouse' || still() || event.timeStamp - last < 45) return;
-        last = event.timeStamp;
-        sparkle(event.clientX, event.clientY, (Math.random() - 0.5) * 30, 20 + Math.random() * 20, 10 + Math.random() * 8);
-      });
     </script>
   </body>
 </html>
