@@ -35,7 +35,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <main id="main"><slot /></main>
     <footer class="site-footer wrap">
       <div data-agent-build="layout"><a class="wordmark" href="/">suyog<span>✳</span></a><p>A little space for a curious mind.</p></div>
-      <div class="footer-links"><a data-agent-build="type" href="https://github.com/kcsuyog">GitHub ↗</a><a data-agent-build="type" href="/resume/">Résumé</a><a data-agent-build="type" href="/rss.xml">RSS</a><button data-agent-build="layout" id="motion-toggle" type="button" aria-pressed="false">Pause motion</button><span data-agent-build="type">© {new Date().getFullYear()} Suyog K.C.</span></div>
+      <div class="footer-links"><a data-agent-build="type" href="https://github.com/kcsuyog">GitHub ↗</a><a data-agent-build="type" href="/resume/">Résumé</a><a data-agent-build="type" href="/rss.xml">RSS</a><button data-agent-build="layout" id="motion-toggle" type="button" aria-pressed="false">Pause motion</button><button type="button" data-agent-replay hidden>Replay build</button><button type="button" data-agent-show hidden>Show page</button><span data-agent-build="type">© {new Date().getFullYear()} Suyog K.C.</span></div>
     </footer>
     <script>
       const button = document.querySelector<HTMLButtonElement>('#motion-toggle')!;

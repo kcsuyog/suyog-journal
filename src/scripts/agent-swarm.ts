@@ -14,6 +14,7 @@ type AgentActivity =
   | { kind: 'pointing'; target: BuildTarget; startedAt: number; corner: number }
   | { kind: 'following' };
 type Pointer = { x: number; y: number; movedAt: number };
+type Hover = { kind: 'outside' } | { kind: 'content' | 'interactive'; x: number; y: number };
 type Agent = {
   name: string;
   color: string;
@@ -31,15 +32,22 @@ type Agent = {
 const roles: Record<BuildRole, string> = {
   type: 'typing', image: 'placing image', layout: 'drawing layout', detail: 'finishing touches',
 };
+const interactiveSelector = 'a[href], button, input, select, textarea, summary, [role="button"], [role="link"], [onclick], [contenteditable]:not([contenteditable="false"])';
+
+function isInteractive(element: Element): boolean {
+  if (element.closest(interactiveSelector)) return true;
+  const label = element.closest('label');
+  if (label?.control) return true;
+  return getComputedStyle(element).cursor === 'pointer';
+}
 
 export function initAgentSwarm() {
   const root = document.querySelector<HTMLElement>('[data-agent-swarm]');
   if (!root) return;
+  const rootData = root.dataset;
   const stage = root.querySelector<HTMLElement>('.agent-swarm__stage')!;
-  const status = root.querySelector<HTMLElement>('[data-agent-status]')!;
-  const progress = root.querySelector<HTMLElement>('[data-agent-progress]')!;
-  const replay = root.querySelector<HTMLButtonElement>('[data-agent-replay]')!;
-  const show = root.querySelector<HTMLButtonElement>('[data-agent-show]')!;
+  const replay = document.querySelector<HTMLButtonElement>('[data-agent-replay]')!;
+  const show = document.querySelector<HTMLButtonElement>('[data-agent-show]')!;
   const preference = matchMedia('(prefers-reduced-motion: reduce)');
   const compact = matchMedia('(max-width: 600px)');
   const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
@@ -56,11 +64,13 @@ export function initAgentSwarm() {
   let frame = 0;
   let previousTime = 0;
   let pointer: Pointer | null = null;
+  let hover: Hover = { kind: 'outside' };
   let pointTimer: number | undefined;
   let pointRequested = true;
   let pointRound = 0;
   let viewportDirty = true;
   const motionAllowed = () => !preference.matches && document.documentElement.dataset.motion !== 'off';
+  rootData.agentHover = hover.kind;
   const cursorGraphic = '<svg viewBox="0 0 20 25" fill="none"><path d="M2 2L3 20L8 15L12 23L15 21L11 14L18 13L2 2Z" fill="currentColor" stroke="white" stroke-width="1.5" stroke-linejoin="round"/></svg>';
   const agents: Agent[] = [
     { name: 'Layout', color: '#7761be' },
@@ -129,6 +139,23 @@ export function initAgentSwarm() {
     viewportDirty = false;
   }
 
+  function updateHover(x: number, y: number) {
+    const element = document.elementFromPoint(x, y);
+    const kind = element ? isInteractive(element) ? 'interactive' : 'content' : 'outside';
+    const changed = hover.kind !== kind;
+    hover = kind === 'outside' ? { kind } : { kind, x, y };
+    rootData.agentHover = kind;
+    if (kind === 'interactive') pointer = null;
+    if (changed && kind !== 'interactive') {
+      pointRequested = true;
+      requestTick();
+    }
+  }
+
+  function refreshHover() {
+    if (hover.kind !== 'outside') updateHover(hover.x, hover.y);
+  }
+
   function hasWork() {
     return agents.some(agent => agent.activity.kind === 'building') || (mode === 'building' && targets.some(target => target.phase === 'queued' && target.inView && !target.element.closest('[hidden]')));
   }
@@ -146,6 +173,8 @@ export function initAgentSwarm() {
   }
 
   function placeCursor(agent: Agent) {
+    const pointedElement = agent.activity.kind === 'pointing' ? document.elementFromPoint(agent.x + 2, agent.y + 2) : null;
+    agent.cursor.hidden = agent.activity.kind === 'parked' || (pointedElement !== null && isInteractive(pointedElement));
     agent.cursor.style.transform = `translate3d(${agent.x}px, ${agent.y}px, 0)`;
     agent.label.style.left = agent.x > innerWidth - 170 ? '-140px' : '16px';
     agent.label.style.top = agent.y > innerHeight - 60 ? '-22px' : '22px';
@@ -156,6 +185,7 @@ export function initAgentSwarm() {
       stopAmbient();
       return false;
     }
+    if (hover.kind === 'interactive') return false;
     if (pointer && now - pointer.movedAt < 1200) {
       cancelPointTimer();
       pointRequested = true;
@@ -178,7 +208,7 @@ export function initAgentSwarm() {
     pointer = null;
     if (pointRequested) {
       pointRequested = false;
-      const visible = targets.filter(target => target.phase === 'complete' && target.inView && !target.element.closest('[hidden]'));
+      const visible = targets.filter(target => target.phase === 'complete' && target.inView && !target.element.closest('[hidden]') && !isInteractive(target.element));
       const content = visible.filter(target => target.element.closest('main'));
       const candidates = content.length >= 3 ? content : visible;
       if (!candidates.length) { stopAmbient(); return false; }
@@ -215,11 +245,8 @@ export function initAgentSwarm() {
     return moving;
   }
 
-  function updateStatus() {
-    const complete = targets.filter(target => target.phase === 'complete').length;
-    const active = agents.filter(agent => agent.activity.kind === 'building').length;
-    status.textContent = mode === 'shown' ? 'The page is yours.' : active ? `${active} agents at work` : complete === targets.length ? 'Every little detail, assembled.' : 'Scroll. We’ll keep building.';
-    progress.textContent = mode === 'shown' ? 'Replay whenever you like.' : `${complete} / ${targets.length} pieces assembled`;
+  function updateControls() {
+    replay.hidden = false;
     replay.disabled = !motionAllowed();
     show.hidden = mode === 'shown';
   }
@@ -232,7 +259,7 @@ export function initAgentSwarm() {
     targets.forEach(target => setPhase(target, 'complete'));
     stopAmbient();
     viewportDirty = true;
-    updateStatus();
+    updateControls();
     requestTick();
   }
 
@@ -272,7 +299,7 @@ export function initAgentSwarm() {
       setActivity(agent, { kind: 'building', job: { target, startedAt: now, duration: target.element.closest('.site-header') ? 700 : target.role === 'type' ? 1350 : 1150, lines: target.role === 'type' ? textLines(target.element) : [] } });
       agent.label.textContent = `${agent.name} · ${roles[target.role]}`;
     }
-    updateStatus();
+    updateControls();
   }
 
   function tick(now: number) {
@@ -281,7 +308,10 @@ export function initAgentSwarm() {
     const delta = Math.min(now - previousTime || 16, 32);
     const follow = 1 - Math.exp(-delta / 65);
     previousTime = now;
-    if (viewportDirty) refreshViewport();
+    if (viewportDirty) {
+      refreshViewport();
+      refreshHover();
+    }
     if (hasWork()) stopAmbient();
     if (mode === 'building') assign(now);
     for (const agent of agents) {
@@ -337,7 +367,7 @@ export function initAgentSwarm() {
       if (elapsed >= 1) finish(agent);
     }
     const ambientMoving = animateAmbient(now, follow, delta / 16);
-    updateStatus();
+    updateControls();
     if (hasWork() || ambientMoving) requestTick();
   }
 
@@ -362,12 +392,16 @@ export function initAgentSwarm() {
       target.inView = rect.bottom > 0 && rect.top < innerHeight * .92;
       setPhase(target, rect.bottom <= 0 || target.element.contains(document.activeElement) || (!rebuildMenu && target.element.closest('.site-header')) ? 'complete' : 'queued');
     }
-    updateStatus();
+    updateControls();
     requestTick();
   }
 
   root.hidden = false;
-  replay.addEventListener('click', () => start());
+  replay.addEventListener('click', () => {
+    scrollTo({ top: 0, behavior: 'instant' });
+    refreshHover();
+    start();
+  });
   show.addEventListener('click', revealAll);
   function revealTarget(element: Element) {
     const target = lookup.get(element.closest<HTMLElement>('[data-agent-build]')!);
@@ -375,26 +409,36 @@ export function initAgentSwarm() {
     const agent = agents.find(item => item.activity.kind === 'building' && item.activity.job.target === target);
     if (agent) finish(agent);
     else setPhase(target, 'complete');
-    updateStatus();
+    updateControls();
   }
   document.addEventListener('focusin', event => {
     if (event.target instanceof Element) revealTarget(event.target);
   });
   const menuTargets = targets.filter(target => target.element.closest('.site-header'));
   addEventListener('pointermove', event => {
-    if (event.pointerType !== 'mouse' || !motionAllowed() || !finePointer.matches || compact.matches || document.hidden) return;
+    if (event.pointerType !== 'mouse') return;
     for (const target of menuTargets) {
       if (target.phase === 'complete') continue;
       const rect = target.element.getBoundingClientRect();
       if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) revealTarget(target.element);
     }
-    if (event.target instanceof Element && event.target.closest('.agent-swarm__toolbar')) return;
+    updateHover(event.clientX, event.clientY);
+    if (!motionAllowed() || !finePointer.matches || compact.matches || document.hidden || hover.kind === 'interactive') return;
     if (viewportDirty) refreshViewport();
     if (hasWork()) return;
     pointer = { x: event.clientX, y: event.clientY, movedAt: performance.now() };
     requestTick();
   }, { passive: true });
-  document.documentElement.addEventListener('pointerleave', () => { pointer = null; pointRequested = true; requestTick(); });
+  addEventListener('pointerover', event => {
+    if (event.pointerType === 'mouse') updateHover(event.clientX, event.clientY);
+  }, { passive: true });
+  document.documentElement.addEventListener('pointerleave', () => {
+    hover = { kind: 'outside' };
+    rootData.agentHover = hover.kind;
+    pointer = null;
+    pointRequested = true;
+    requestTick();
+  });
   finePointer.addEventListener('change', () => { if (!finePointer.matches) stopAmbient(); });
   compact.addEventListener('change', () => {
     if (compact.matches) { stopAmbient(); agents.slice(2).forEach(finish); }
@@ -402,13 +446,13 @@ export function initAgentSwarm() {
   const motionObserver = new MutationObserver(() => {
     if (!motionAllowed()) revealAll();
     else { pointRequested = true; requestTick(); }
-    updateStatus();
+    updateControls();
   });
   motionObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
   preference.addEventListener('change', () => {
     if (!motionAllowed()) revealAll();
     else { pointRequested = true; requestTick(); }
-    updateStatus();
+    updateControls();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -424,7 +468,7 @@ export function initAgentSwarm() {
     pointRequested = true;
     requestTick();
   }, { passive: true });
-  addEventListener('scroll', () => { viewportDirty = true; pointRequested = true; requestTick(); }, { passive: true });
+  addEventListener('scroll', () => { viewportDirty = true; pointRequested = true; refreshHover(); requestTick(); }, { passive: true });
   addEventListener('pagehide', event => {
     revealAll();
     stopAmbient();
