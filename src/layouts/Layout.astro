@@ -19,8 +19,25 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta property="og:url" content={canonical} /><meta property="og:image" content={new URL(image, Astro.site)} />
     <meta property="og:type" content={article ? 'article' : 'website'} /><meta name="twitter:card" content="summary_large_image" />
     <script is:inline>
-      try { if (localStorage.getItem('motion') === 'off') document.documentElement.dataset.motion = 'off'; } catch {}
+      const page = document.documentElement;
+      try { if (localStorage.getItem('motion') === 'off') page.dataset.motion = 'off'; } catch {}
+      const navigation = performance.getEntriesByType('navigation')[0];
+      page.dataset.agentEntry = navigation?.type === 'navigate' && document.referrer && new URL(document.referrer).origin === location.origin ? 'internal' : 'direct';
+      const motion = matchMedia('(prefers-reduced-motion: reduce)');
+      if (page.dataset.motion !== 'off' && !motion.matches) {
+        page.dataset.agentBoot = 'pending';
+        const reveal = () => { if (page.dataset.agentBoot === 'pending') page.dataset.agentBoot = 'fallback'; };
+        setTimeout(reveal, 3000);
+        motion.addEventListener('change', event => { if (event.matches) reveal(); });
+      }
     </script>
+    <style is:inline>
+      html[data-agent-boot="pending"] [data-agent-build], html[data-agent-boot="pending"] .article .prose > * { clip-path: inset(0 100% 100% 0); }
+      html[data-agent-boot="pending"][data-agent-entry="internal"] .site-header [data-agent-build], html[data-agent-boot="pending"] [data-agent-build]:focus-within, html[data-agent-boot="pending"] .article .prose > *:focus-within { clip-path: none; }
+      html[data-agent-boot="fallback"] [data-agent-build], html[data-agent-boot="fallback"] .article .prose > * { clip-path: none !important; }
+      html[data-motion="off"][data-agent-boot="pending"] [data-agent-build], html[data-motion="off"][data-agent-boot="pending"] .article .prose > * { clip-path: none !important; }
+      @media (prefers-reduced-motion: reduce) { html[data-agent-boot="pending"] [data-agent-build], html[data-agent-boot="pending"] .article .prose > * { clip-path: none !important; } }
+    </style>
   </head>
   <body data-agent-page>
     <AgentSwarm />

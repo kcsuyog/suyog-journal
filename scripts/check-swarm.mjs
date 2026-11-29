@@ -20,11 +20,37 @@ export async function checkSwarm(browser, baseURL) {
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await page.locator('main h1').hover();
   };
-  const assertHoverHidden = async locator => {
+  const assertHoverScatters = async locator => {
+    await page.evaluate(() => { document.documentElement.style.scrollBehavior = 'auto'; });
     await locator.hover();
     await page.waitForFunction(() => document.querySelector('[data-agent-swarm]')?.getAttribute('data-agent-hover') === 'interactive');
-    assert.equal(await page.locator('.agent-cursor:visible').count(), 0, 'Clickable elements must hide decorative cursors');
-    assert.equal(await page.locator('.agent-selection:visible').count(), 0, 'Clickable elements must hide construction selections');
+    try {
+      await page.waitForFunction(() => [...document.querySelectorAll('.agent-cursor')].every(element => {
+        const rect = element.getBoundingClientRect();
+        return element.getAttribute('data-agent-presentation') === 'scattering' && !element.hidden && Math.hypot(rect.left - Number(element.getAttribute('data-agent-scatter-x')), rect.top - Number(element.getAttribute('data-agent-scatter-y'))) < 6;
+      }), null, { timeout: 3000 });
+    } catch (error) {
+      const positions = await page.locator('.agent-cursor').evaluateAll(elements => elements.map(element => ({
+        activity: element.dataset.agentActivity, presentation: element.dataset.agentPresentation, hidden: element.hidden,
+        x: element.getBoundingClientRect().left, y: element.getBoundingClientRect().top,
+        destinationX: element.dataset.agentScatterX, destinationY: element.dataset.agentScatterY,
+      })));
+      const hover = await page.evaluate(() => ({
+        visibility: document.visibilityState, hover: document.querySelector('[data-agent-swarm]')?.getAttribute('data-agent-hover'),
+      }));
+      throw new Error(`Agents did not settle after hovering ${await locator.getAttribute('class')}: ${JSON.stringify({ positions, hover })}`, { cause: error });
+    }
+    assert.equal(await page.locator('.agent-cursor:visible').count(), 5, 'Clickable hover must scatter the five existing agents instead of hiding them');
+    assert.equal(await page.locator('.agent-selection:visible').count(), 0, 'Scattering must clear construction selections away from the control');
+    const box = await locator.boundingBox();
+    const positions = await page.locator('.agent-cursor').evaluateAll(elements => elements.map(element => {
+      const rect = element.getBoundingClientRect();
+      return { x: rect.left, y: rect.top };
+    }));
+    assert(positions.every(point => Math.hypot(point.x - (box.x + box.width / 2), point.y - (box.y + box.height / 2)) > 100), 'Scattered agents must leave space around the real pointer');
+    for (let i = 0; i < positions.length; i++) for (let j = i + 1; j < positions.length; j++) {
+      assert(Math.hypot(positions[i].x - positions[j].x, positions[i].y - positions[j].y) > 60, 'Agents must scatter to different places');
+    }
   };
   const assertShown = async () => {
     await page.waitForFunction(() =>
@@ -58,26 +84,33 @@ export async function checkSwarm(browser, baseURL) {
       const targets = [...document.querySelectorAll('[data-agent-build]')].filter(element => !element.parentElement?.closest('[data-agent-build]'));
       return elements.every(element => !targets[Number(element.getAttribute('data-agent-point-target'))]?.closest('a[href], button, input, select, textarea, summary, [role="button"], [role="link"]'));
     }), 'Idle agents must not point at clickable targets');
-    await assertHoverHidden(page.locator('.hero-copy .pill-link'));
-    await assertHoverHidden(page.locator('.hero-copy .pill-link span'));
-    await assertHoverHidden(page.locator('.photo-landscape img'));
-    await assertHoverHidden(page.getByRole('link', { name: 'Profile', exact: true }));
-    await assertHoverHidden(page.getByRole('searchbox'));
-    await assertHoverHidden(page.getByRole('button', { name: 'Books', exact: true }));
-    await assertHoverHidden(page.locator('[data-agent-replay]'));
+    await assertHoverScatters(page.locator('.hero-copy .pill-link'));
+    await assertHoverScatters(page.locator('.hero-copy .pill-link span'));
+    await assertHoverScatters(page.locator('.photo-landscape img'));
+    await assertHoverScatters(page.getByRole('link', { name: 'Profile', exact: true }));
+    await assertHoverScatters(page.getByRole('searchbox'));
+    await assertHoverScatters(page.getByRole('button', { name: 'Books', exact: true }));
+    await assertHoverScatters(page.locator('[data-agent-replay]'));
     await page.locator('.hero .intro').hover();
     await page.waitForFunction(() => [...document.querySelectorAll('.agent-cursor')].some(element => !element.hidden && getComputedStyle(element).visibility === 'visible'), null, { timeout: 3000 });
     await page.mouse.move(650, 300);
     await page.waitForFunction(() => document.querySelectorAll('[data-agent-activity="following"]').length >= 3, null, { timeout: 3000 });
     for (const node of agentNodes) assert(await node.evaluate(element => element.isConnected), 'The agents that built the page must become the followers');
+    await page.waitForTimeout(650);
+    assert(await page.locator('.agent-cursor').evaluateAll(elements => elements.every(element => {
+      const rect = element.getBoundingClientRect();
+      const distance = Math.hypot(rect.left - 650, rect.top - 300);
+      return distance > 55 && distance < 200;
+    })), 'The settled cursor orbit must leave more room around the real pointer');
     const flockBefore = await page.locator('.agent-cursor').first().evaluate(element => element.style.transform);
     await page.mouse.move(450, 350);
     await page.waitForFunction(previous => document.querySelector('.agent-cursor')?.style.transform !== previous, flockBefore, { timeout: 3000 });
     await page.waitForFunction(() => document.querySelectorAll('[data-agent-activity="following"]').length === 0 && document.querySelectorAll('[data-agent-activity="pointing"]').length >= 3, null, { timeout: 3000 });
     await page.locator('[data-agent-replay]').click();
     await waitForBuilding();
-    await assertHoverHidden(page.getByRole('link', { name: 'Profile', exact: true }));
-    assert(await page.locator('[data-agent-state="building"]').count() > 0, 'Hover suppression must let construction continue');
+    await page.getByRole('link', { name: 'Profile', exact: true }).hover();
+    await page.waitForFunction(() => document.querySelectorAll('[data-agent-presentation="scattering"]').length === 5);
+    assert(await page.locator('[data-agent-state="building"]').count() > 0, 'Scattering must let construction continue');
     await page.mouse.move(850, 350);
     assert.equal(await page.locator('[data-agent-activity="following"]').count(), 0, 'Replay must return all followers to construction');
     await page.waitForFunction(() => document.querySelector('h1')?.getAttribute('data-agent-state') === 'complete');

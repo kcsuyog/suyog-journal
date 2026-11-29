@@ -14,7 +14,8 @@ type AgentActivity =
   | { kind: 'pointing'; target: BuildTarget; startedAt: number; corner: number }
   | { kind: 'following' };
 type Pointer = { x: number; y: number; movedAt: number };
-type Hover = { kind: 'outside' } | { kind: 'content' | 'interactive'; x: number; y: number };
+type Hover = { kind: 'outside' } | { kind: 'content'; x: number; y: number } | { kind: 'interactive'; x: number; y: number; element: Element };
+type AgentPresentation = { kind: 'normal' } | { kind: 'scattering'; fromX: number; fromY: number; x: number; y: number; startedAt: number };
 type Agent = {
   name: string;
   color: string;
@@ -26,6 +27,7 @@ type Agent = {
   x: number;
   y: number;
   activity: AgentActivity;
+  presentation: AgentPresentation;
   vx: number;
   vy: number;
 };
@@ -34,12 +36,15 @@ const roles: Record<BuildRole, string> = {
 };
 const interactiveSelector = 'a[href], button, input, select, textarea, summary, [role="button"], [role="link"], [onclick], [contenteditable]:not([contenteditable="false"])';
 
-function isInteractive(element: Element): boolean {
-  if (element.closest(interactiveSelector)) return true;
+function interactiveElement(element: Element): Element | null {
+  const control = element.closest(interactiveSelector);
+  if (control) return control;
   const label = element.closest('label');
-  if (label?.control) return true;
-  return getComputedStyle(element).cursor === 'pointer';
+  if (label?.control) return label;
+  return getComputedStyle(element).cursor === 'pointer' ? element : null;
 }
+
+function isInteractive(element: Element): boolean { return interactiveElement(element) !== null; }
 
 export function initAgentSwarm() {
   const root = document.querySelector<HTMLElement>('[data-agent-swarm]');
@@ -51,8 +56,9 @@ export function initAgentSwarm() {
   const preference = matchMedia('(prefers-reduced-motion: reduce)');
   const compact = matchMedia('(max-width: 600px)');
   const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
-  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-  const arrivedFromSite = navigation?.type === 'navigate' && document.referrer !== '' && new URL(document.referrer).origin === location.origin;
+  const pageData = document.documentElement.dataset;
+  const arrivedFromSite = pageData.agentEntry === 'internal';
+  const initialFallback = pageData.agentBoot === 'fallback';
   document.querySelectorAll<HTMLElement>('.article .prose > *').forEach(element => {
     element.dataset.agentBuild = element.querySelector('img') ? 'image' : element.matches('pre, table, ul, ol, blockquote, hr') ? 'layout' : 'type';
   });
@@ -69,6 +75,8 @@ export function initAgentSwarm() {
   let pointRequested = true;
   let pointRound = 0;
   let viewportDirty = true;
+  let scatterElement: Element | null = null;
+  let scatterGeometry = '';
   const motionAllowed = () => !preference.matches && document.documentElement.dataset.motion !== 'off';
   rootData.agentHover = hover.kind;
   const cursorGraphic = '<svg viewBox="0 0 20 25" fill="none"><path d="M2 2L3 20L8 15L12 23L15 21L11 14L18 13L2 2Z" fill="currentColor" stroke="white" stroke-width="1.5" stroke-linejoin="round"/></svg>';
@@ -83,6 +91,7 @@ export function initAgentSwarm() {
     cursor.className = 'agent-cursor';
     cursor.dataset.agentName = definition.name;
     cursor.dataset.agentActivity = 'parked';
+    cursor.dataset.agentPresentation = 'normal';
     cursor.style.setProperty('--agent-color', definition.color);
     cursor.innerHTML = cursorGraphic;
     const label = document.createElement('span');
@@ -106,7 +115,7 @@ export function initAgentSwarm() {
     selection.append(dimensions);
     cursor.hidden = selection.hidden = true;
     stage.append(selection, cursor);
-    return { ...definition, cursor, selection, label, dimensions, outline, x: innerWidth * (index + 1) / 6, y: innerHeight * .6, vx: 0, vy: 0, activity: { kind: 'parked' } };
+    return { ...definition, cursor, selection, label, dimensions, outline, x: innerWidth * (index + 1) / 6, y: innerHeight * .6, vx: 0, vy: 0, activity: { kind: 'parked' }, presentation: { kind: 'normal' } };
   });
 
   function setPhase(target: BuildTarget, phase: BuildPhase) {
@@ -118,12 +127,12 @@ export function initAgentSwarm() {
   function setActivity(agent: Agent, activity: AgentActivity) {
     agent.activity = activity;
     agent.cursor.dataset.agentActivity = activity.kind;
-    agent.cursor.hidden = activity.kind === 'parked';
-    agent.selection.hidden = activity.kind !== 'building';
+    agent.cursor.hidden = activity.kind === 'parked' && agent.presentation.kind === 'normal';
+    agent.selection.hidden = activity.kind !== 'building' || agent.presentation.kind === 'scattering';
     if (activity.kind !== 'following') agent.cursor.removeAttribute('data-agent-follow');
     else agent.cursor.dataset.agentFollow = '';
     if (activity.kind !== 'pointing') agent.cursor.removeAttribute('data-agent-point-target');
-    if (activity.kind !== 'building') agent.cursor.style.opacity = '1';
+    if (activity.kind !== 'building' || agent.presentation.kind === 'scattering') agent.cursor.style.opacity = '1';
   }
 
   function finish(agent: Agent) {
@@ -139,14 +148,82 @@ export function initAgentSwarm() {
     viewportDirty = false;
   }
 
+  function clearScatter() {
+    scatterElement = null;
+    scatterGeometry = '';
+    for (const agent of agents) {
+      agent.presentation = { kind: 'normal' };
+      agent.cursor.dataset.agentPresentation = 'normal';
+      agent.cursor.removeAttribute('data-agent-scatter-x');
+      agent.cursor.removeAttribute('data-agent-scatter-y');
+      agent.cursor.hidden = agent.activity.kind === 'parked';
+      agent.selection.hidden = agent.activity.kind !== 'building';
+      if (agent.activity.kind === 'building') agent.label.textContent = `${agent.name} · ${roles[agent.activity.job.target.role]}`;
+    }
+  }
+
+  function scatter(element: Element, x: number, y: number) {
+    if (!motionAllowed() || !finePointer.matches || compact.matches || document.hidden) { clearScatter(); return; }
+    const rect = element.getBoundingClientRect();
+    const geometry = `${rect.left},${rect.top},${rect.width},${rect.height},${innerWidth},${innerHeight}`;
+    const tooClose = agents.some(agent => agent.presentation.kind === 'scattering' && Math.hypot(agent.presentation.x - x, agent.presentation.y - y) < 130);
+    if (scatterElement === element && scatterGeometry === geometry && !tooClose) return;
+    scatterElement = element;
+    scatterGeometry = geometry;
+    cancelPointTimer();
+    const points = [0.08, .28, .5, .72, .92].flatMap(fx => [.14, .38, .64, .86].map(fy => ({ x: Math.max(40, Math.min(innerWidth - 40, innerWidth * fx)), y: Math.max(45, Math.min(innerHeight - 65, innerHeight * fy)) })));
+    const away = points.filter(point => Math.hypot(point.x - x, point.y - y) >= 150 && (point.x < rect.left - 70 || point.x > rect.right + 70 || point.y < rect.top - 70 || point.y > rect.bottom + 70));
+    const plain = away.filter(point => { const hit = document.elementFromPoint(point.x + 2, point.y + 2); return !hit || !isInteractive(hit); });
+    const candidates = plain.length >= agents.length ? plain : away.length >= agents.length ? away : points.filter(point => Math.hypot(point.x - x, point.y - y) >= 150);
+    const chosen: { x: number; y: number }[] = [];
+    for (const agent of agents) {
+      const remaining = candidates.filter(point => !chosen.includes(point));
+      const destination = remaining.reduce((best, point) => {
+        const score = (candidate: { x: number; y: number }) => Math.min(...chosen.map(other => Math.hypot(candidate.x - other.x, candidate.y - other.y)), Math.hypot(candidate.x - x, candidate.y - y)) + Math.hypot(candidate.x - x, candidate.y - y) * .15;
+        return score(point) > score(best) ? point : best;
+      }, remaining[0] ?? points[chosen.length % points.length]);
+      chosen.push(destination);
+      agent.presentation = { kind: 'scattering', fromX: agent.x, fromY: agent.y, ...destination, startedAt: performance.now() };
+      agent.cursor.dataset.agentPresentation = 'scattering';
+      agent.cursor.dataset.agentScatterX = String(destination.x);
+      agent.cursor.dataset.agentScatterY = String(destination.y);
+      agent.cursor.hidden = false;
+      agent.selection.hidden = true;
+      agent.cursor.style.opacity = '1';
+      agent.vx = agent.vy = 0;
+    }
+    requestTick();
+  }
+
+  function animateScatter(now: number) {
+    let moving = false;
+    for (const agent of agents) {
+      if (agent.presentation.kind !== 'scattering') continue;
+      const plan = agent.presentation;
+      const p = Math.max(0, Math.min(1, (now - plan.startedAt) / 900));
+      const eased = 1 - (1 - p) ** 3;
+      agent.x = plan.fromX + (plan.x - plan.fromX) * eased;
+      agent.y = plan.fromY + (plan.y - plan.fromY) * eased;
+      agent.cursor.hidden = false;
+      agent.selection.hidden = true;
+      agent.cursor.style.opacity = '1';
+      agent.label.textContent = `${agent.name} · making room`;
+      placeCursor(agent);
+      moving ||= p < 1;
+    }
+    return moving;
+  }
+
   function updateHover(x: number, y: number) {
-    const element = document.elementFromPoint(x, y);
-    const kind = element ? isInteractive(element) ? 'interactive' : 'content' : 'outside';
+    const hit = document.elementFromPoint(x, y);
+    const element = hit ? interactiveElement(hit) : null;
+    const kind = element ? 'interactive' : hit ? 'content' : 'outside';
     const changed = hover.kind !== kind;
-    hover = kind === 'outside' ? { kind } : { kind, x, y };
+    hover = element ? { kind: 'interactive', x, y, element } : hit ? { kind: 'content', x, y } : { kind: 'outside' };
     rootData.agentHover = kind;
-    if (kind === 'interactive') pointer = null;
-    if (changed && kind !== 'interactive') {
+    if (element) { pointer = null; scatter(element, x, y); }
+    else if (scatterElement) clearScatter();
+    if (changed) {
       pointRequested = true;
       requestTick();
     }
@@ -173,8 +250,9 @@ export function initAgentSwarm() {
   }
 
   function placeCursor(agent: Agent) {
-    const pointedElement = agent.activity.kind === 'pointing' ? document.elementFromPoint(agent.x + 2, agent.y + 2) : null;
-    agent.cursor.hidden = agent.activity.kind === 'parked' || (pointedElement !== null && isInteractive(pointedElement));
+    const scattering = agent.presentation.kind === 'scattering';
+    const pointedElement = !scattering && agent.activity.kind === 'pointing' ? document.elementFromPoint(agent.x + 2, agent.y + 2) : null;
+    agent.cursor.hidden = !scattering && (agent.activity.kind === 'parked' || (pointedElement !== null && isInteractive(pointedElement)));
     agent.cursor.style.transform = `translate3d(${agent.x}px, ${agent.y}px, 0)`;
     agent.label.style.left = agent.x > innerWidth - 170 ? '-140px' : '16px';
     agent.label.style.top = agent.y > innerHeight - 60 ? '-22px' : '22px';
@@ -193,7 +271,7 @@ export function initAgentSwarm() {
         setActivity(agent, { kind: 'following' });
         agent.label.textContent = `${agent.name} · exploring`;
         const angle = index * Math.PI * 2 / agents.length + now / 1800;
-        const radius = 30 + index * 7;
+        const radius = 75 + index * 14;
         const x = Math.max(4, Math.min(innerWidth - 24, pointer!.x + Math.cos(angle) * radius));
         const y = Math.max(4, Math.min(innerHeight - 30, pointer!.y + Math.sin(angle) * radius));
         const damping = Math.pow(.73, step);
@@ -235,7 +313,7 @@ export function initAgentSwarm() {
       const rect = target.element.getBoundingClientRect();
       const x = Math.max(4, Math.min(innerWidth - 24, corner % 2 ? rect.right - 14 : rect.left + Math.min(32, rect.width * .15)));
       const y = Math.max(4, Math.min(innerHeight - 50, corner > 1 ? rect.bottom - 12 : rect.top + Math.min(22, rect.height * .5)));
-      if (now - startedAt < 1000) {
+      if (now - startedAt < 1350) {
         agent.x += (x - agent.x) * follow;
         agent.y += (y - agent.y) * follow;
         moving = true;
@@ -252,6 +330,7 @@ export function initAgentSwarm() {
   }
 
   function revealAll() {
+    if (!motionAllowed() || document.hidden) clearScatter();
     mode = 'shown';
     cancelAnimationFrame(frame);
     frame = 0;
@@ -296,7 +375,7 @@ export function initAgentSwarm() {
       const target = available.shift();
       if (!target) break;
       setPhase(target, 'building');
-      setActivity(agent, { kind: 'building', job: { target, startedAt: now, duration: target.element.closest('.site-header') ? 700 : target.role === 'type' ? 1350 : 1150, lines: target.role === 'type' ? textLines(target.element) : [] } });
+      setActivity(agent, { kind: 'building', job: { target, startedAt: now, duration: target.element.closest('.site-header') ? 950 : target.role === 'type' ? 1850 : 1600, lines: target.role === 'type' ? textLines(target.element) : [] } });
       agent.label.textContent = `${agent.name} · ${roles[target.role]}`;
     }
     updateControls();
@@ -360,15 +439,18 @@ export function initAgentSwarm() {
       selection.style.opacity = String(Math.max(0, fade));
       agent.outline.style.strokeDashoffset = String(1 - Math.min(1, p * 1.7));
       agent.dimensions.textContent = `${Math.round(rect.width)} × ${Math.round(rect.height)}`;
-      agent.x += (Math.max(0, Math.min(innerWidth - 24, x)) - agent.x) * follow;
-      agent.y += (Math.max(0, Math.min(innerHeight - 28, y)) - agent.y) * follow;
-      placeCursor(agent);
-      agent.cursor.style.opacity = String(Math.max(0, fade));
+      if (agent.presentation.kind === 'normal') {
+        agent.x += (Math.max(0, Math.min(innerWidth - 24, x)) - agent.x) * follow;
+        agent.y += (Math.max(0, Math.min(innerHeight - 28, y)) - agent.y) * follow;
+        placeCursor(agent);
+        agent.cursor.style.opacity = String(Math.max(0, fade));
+      }
       if (elapsed >= 1) finish(agent);
     }
     const ambientMoving = animateAmbient(now, follow, delta / 16);
+    const scatterMoving = animateScatter(now);
     updateControls();
-    if (hasWork() || ambientMoving) requestTick();
+    if (hasWork() || ambientMoving || scatterMoving) requestTick();
   }
 
   const observer = new IntersectionObserver(entries => {
@@ -398,6 +480,7 @@ export function initAgentSwarm() {
 
   root.hidden = false;
   replay.addEventListener('click', () => {
+    pageData.agentBoot = 'ready';
     scrollTo({ top: 0, behavior: 'instant' });
     refreshHover();
     start();
@@ -435,13 +518,14 @@ export function initAgentSwarm() {
   document.documentElement.addEventListener('pointerleave', () => {
     hover = { kind: 'outside' };
     rootData.agentHover = hover.kind;
+    clearScatter();
     pointer = null;
     pointRequested = true;
     requestTick();
   });
-  finePointer.addEventListener('change', () => { if (!finePointer.matches) stopAmbient(); });
+  finePointer.addEventListener('change', () => { if (!finePointer.matches) { clearScatter(); stopAmbient(); } });
   compact.addEventListener('change', () => {
-    if (compact.matches) { stopAmbient(); agents.slice(2).forEach(finish); }
+    if (compact.matches) { clearScatter(); stopAmbient(); agents.slice(2).forEach(finish); }
   });
   const motionObserver = new MutationObserver(() => {
     if (!motionAllowed()) revealAll();
@@ -456,6 +540,7 @@ export function initAgentSwarm() {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      clearScatter();
       cancelAnimationFrame(frame);
       frame = 0;
       agents.forEach(finish);
@@ -470,6 +555,7 @@ export function initAgentSwarm() {
   }, { passive: true });
   addEventListener('scroll', () => { viewportDirty = true; pointRequested = true; refreshHover(); requestTick(); }, { passive: true });
   addEventListener('pagehide', event => {
+    clearScatter();
     revealAll();
     stopAmbient();
     cancelAnimationFrame(frame);
@@ -479,5 +565,10 @@ export function initAgentSwarm() {
       motionObserver.disconnect();
     }
   });
-  start(!arrivedFromSite);
+  if (initialFallback) revealAll();
+  else {
+    start(!arrivedFromSite);
+    pageData.agentBoot = 'ready';
+  }
+  rootData.agentInitialized = 'true';
 }

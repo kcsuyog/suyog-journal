@@ -18,7 +18,7 @@ body[data-agent-page] [data-agent-state="building"] { will-change: clip-path; }
 body[data-agent-page] [data-agent-build]:focus-within { clip-path: none !important; }
 .agent-swarm { position: relative; z-index: 60; }
 .agent-swarm__stage { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
-[data-agent-hover="interactive"] .agent-swarm__stage { visibility: hidden; }
+[data-agent-hover="interactive"] .agent-selection { visibility: hidden; }
 .agent-cursor { position: absolute; left: 0; top: 0; width: 20px; height: 25px; color: var(--agent-color); will-change: transform; filter: drop-shadow(0 2px 2px #29245c24); }
 .agent-cursor svg { width: 20px; height: 25px; display: block; overflow: visible; }
 .agent-cursor__label { position: absolute; top: 22px; left: 16px; padding: 5px 9px; background: var(--agent-color); color: white; border-radius: 3px 8px 8px 8px; white-space: nowrap; font: 650 10px/1.2 "Manrope Variable", sans-serif; letter-spacing: .02em; }

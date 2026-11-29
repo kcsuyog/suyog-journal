@@ -9,6 +9,7 @@ import {
 import { spawn, spawnSync } from "node:child_process";
 import { chromium } from "@playwright/test";
 import { checkSwarm } from './check-swarm.mjs';
+import { checkSwarmBootstrap } from './check-swarm-bootstrap.mjs';
 const draft = "src/content/posts/verification-draft.md";
 const future = "src/content/posts/verification-future.md";
 assert(
@@ -98,6 +99,7 @@ try {
   browser = await chromium.launch(
     existsSync("/Applications/Google Chrome.app") ? { channel: "chrome" } : {},
   );
+  await checkSwarmBootstrap(browser, 'http://127.0.0.1:4329');
   await checkSwarm(browser, 'http://127.0.0.1:4329');
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
