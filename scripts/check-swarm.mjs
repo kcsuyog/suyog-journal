@@ -15,6 +15,17 @@ export async function checkSwarm(browser, baseURL) {
     document.querySelectorAll('[data-agent-state="building"]').length > 0,
     null, { timeout: 5000 },
   );
+  const showPage = async () => {
+    await page.locator('[data-agent-show]').click();
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await page.locator('main h1').hover();
+  };
+  const assertHoverHidden = async locator => {
+    await locator.hover();
+    await page.waitForFunction(() => document.querySelector('[data-agent-swarm]')?.getAttribute('data-agent-hover') === 'interactive');
+    assert.equal(await page.locator('.agent-cursor:visible').count(), 0, 'Clickable elements must hide decorative cursors');
+    assert.equal(await page.locator('.agent-selection:visible').count(), 0, 'Clickable elements must hide construction selections');
+  };
   const assertShown = async () => {
     await page.waitForFunction(() =>
       [...document.querySelectorAll('[data-agent-build]')].every(element => element.getAttribute('data-agent-state') === 'complete'),
@@ -37,19 +48,36 @@ export async function checkSwarm(browser, baseURL) {
     assert(await page.locator('[data-agent-state="building"]').count() <= 5, 'Desktop must cap concurrent agents at five');
     await page.mouse.move(650, 300);
     assert.equal(await page.locator('[data-agent-activity="following"]').count(), 0, 'Agents must finish visible construction before following the mouse');
-    await page.locator('[data-agent-show]').click();
+    assert.equal(await page.locator('.agent-swarm__toolbar').count(), 0, 'The floating build panel must be removed');
+    assert.equal(await page.locator('.site-footer [data-agent-replay]').count(), 1, 'Replay belongs in the footer');
+    await showPage();
     await assertShown();
     await page.waitForFunction(() => document.querySelectorAll('[data-agent-activity="pointing"]').length >= 3, null, { timeout: 3000 });
     assert(await page.locator('[data-agent-activity="pointing"]').evaluateAll(elements => new Set(elements.map(element => element.getAttribute('data-agent-point-target'))).size >= 3), 'Idle agents must point at different completed elements');
+    assert(await page.locator('[data-agent-activity="pointing"]').evaluateAll(elements => {
+      const targets = [...document.querySelectorAll('[data-agent-build]')].filter(element => !element.parentElement?.closest('[data-agent-build]'));
+      return elements.every(element => !targets[Number(element.getAttribute('data-agent-point-target'))]?.closest('a[href], button, input, select, textarea, summary, [role="button"], [role="link"]'));
+    }), 'Idle agents must not point at clickable targets');
+    await assertHoverHidden(page.locator('.hero-copy .pill-link'));
+    await assertHoverHidden(page.locator('.hero-copy .pill-link span'));
+    await assertHoverHidden(page.locator('.photo-landscape img'));
+    await assertHoverHidden(page.getByRole('link', { name: 'Profile', exact: true }));
+    await assertHoverHidden(page.getByRole('searchbox'));
+    await assertHoverHidden(page.getByRole('button', { name: 'Books', exact: true }));
+    await assertHoverHidden(page.locator('[data-agent-replay]'));
+    await page.locator('.hero .intro').hover();
+    await page.waitForFunction(() => [...document.querySelectorAll('.agent-cursor')].some(element => !element.hidden && getComputedStyle(element).visibility === 'visible'), null, { timeout: 3000 });
     await page.mouse.move(650, 300);
     await page.waitForFunction(() => document.querySelectorAll('[data-agent-activity="following"]').length >= 3, null, { timeout: 3000 });
     for (const node of agentNodes) assert(await node.evaluate(element => element.isConnected), 'The agents that built the page must become the followers');
     const flockBefore = await page.locator('.agent-cursor').first().evaluate(element => element.style.transform);
-    await page.mouse.move(950, 400);
+    await page.mouse.move(450, 350);
     await page.waitForFunction(previous => document.querySelector('.agent-cursor')?.style.transform !== previous, flockBefore, { timeout: 3000 });
     await page.waitForFunction(() => document.querySelectorAll('[data-agent-activity="following"]').length === 0 && document.querySelectorAll('[data-agent-activity="pointing"]').length >= 3, null, { timeout: 3000 });
     await page.locator('[data-agent-replay]').click();
     await waitForBuilding();
+    await assertHoverHidden(page.getByRole('link', { name: 'Profile', exact: true }));
+    assert(await page.locator('[data-agent-state="building"]').count() > 0, 'Hover suppression must let construction continue');
     await page.mouse.move(850, 350);
     assert.equal(await page.locator('[data-agent-activity="following"]').count(), 0, 'Replay must return all followers to construction');
     await page.waitForFunction(() => document.querySelector('h1')?.getAttribute('data-agent-state') === 'complete');
@@ -57,6 +85,7 @@ export async function checkSwarm(browser, baseURL) {
       const rect = element.getBoundingClientRect();
       return element.closest('[hidden]') || rect.bottom <= 0 || rect.top >= innerHeight * .92 || element.getAttribute('data-agent-state') === 'complete';
     }), null, { timeout: 6000 });
+    await page.locator('h1').hover();
     await page.waitForFunction(() => document.querySelectorAll('[data-agent-activity="pointing"]').length >= 3, null, { timeout: 3000 });
     const firstCard = page.locator('.post-card').first();
     assert.equal(await firstCard.getAttribute('data-agent-state'), 'queued');
@@ -92,7 +121,7 @@ export async function checkSwarm(browser, baseURL) {
       await waitForBuilding();
       assert(await page.locator('[data-agent-state="building"]').count() <= 2, 'Mobile must cap concurrent agents at two');
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `Swarm must not overflow at ${width}px`);
-      await page.locator('[data-agent-show]').click();
+      await showPage();
       await assertShown();
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -114,7 +143,7 @@ export async function checkSwarm(browser, baseURL) {
           return blocks[blocks.length - 1]?.getAttribute('data-agent-state') === 'complete';
         }, null, { timeout: 6000 });
       }
-      await page.locator('[data-agent-show]').click();
+      await showPage();
       await assertShown();
     }
     await page.goto(`${baseURL}/contact/`);
